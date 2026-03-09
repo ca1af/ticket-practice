@@ -1,11 +1,11 @@
-package org.example.ticket
+package org.example
 
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
 
 @SpringBootApplication
-class TicketApplication
+class SecondChanceApplication
 
 fun main(args: Array<String>) {
-    runApplication<TicketApplication>(*args)
+    runApplication<SecondChanceApplication>(*args)
 }
