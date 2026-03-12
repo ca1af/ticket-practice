@@ -1,43 +1,92 @@
 package org.example.ticket.domain.model
 
-import org.example.ticket.domain.enumeration.TicketStatus
-import org.example.ticket.domain.enumeration.TicketType
+import jakarta.persistence.Entity
+import jakarta.persistence.GeneratedValue
+import jakarta.persistence.GenerationType
+import jakarta.persistence.Id
+import org.example.ticket.domain.enum.TicketStatus
+import org.example.ticket.domain.enum.TicketType
 import java.math.BigDecimal
 import java.time.LocalDateTime
 
+@Entity
 class Ticket(
-    val id: Long? = null,
-    val expirationAt: LocalDateTime,
-    val originalPrice: BigDecimal,
-    private var sellingPrice: BigDecimal? = null,
-    val ticketStatus: TicketStatus = TicketStatus.ON_SALE,
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    val id: Long? = null, // ? => DB에 넘기기전에 id를 안넣으려고 (자동생성)
+    val barcode: String,
+    val expirationDateTime: LocalDateTime,
+    val originalPrice: BigDecimal, // BigDecimal => 10진수로 저장(소수점 계산을 위해)
+    val sellerName: String,
+    val ticketType: TicketType
 ) {
-    companion object {
-        val ACTIVATION_DEAD_LINE: LocalDateTime = LocalDateTime.now().plusHours(3L)
-        private val HALF = BigDecimal("0.5")
+    var sellingPrice: BigDecimal? = null
+        private set
+    var ticketStatus: TicketStatus = TicketStatus.ON_SALE
+        private set
 
-        fun ticketType(varCode: String): TicketType {
-            return if (varCode.contains("MELON")) {
-                TicketType.MELON
-            } else {
-                TicketType.NOL
-            }
-        }
+    companion object {
+        private val BARCODE_LENGTH = 8;
+        private val PERFORMANCE_DAY_SALE_POLICY = BigDecimal("0.5")
+
     }
 
     init {
-        require(expirationAt.isAfter(ACTIVATION_DEAD_LINE)) { "ticket cannot be registered after expiration" }
+        require(barcode.length == BARCODE_LENGTH) { "바코드는 8자리여야 합니다." }
+        ticketTimeCheck()
     }
 
-    fun applySellerOfferPrice(offerPrice: BigDecimal) {
-        val isPerformanceDay = LocalDateTime.now().toLocalDate() == expirationAt.toLocalDate()
-        if (isPerformanceDay) {
-            val maxAllowedPrice = originalPrice.multiply(HALF)
-            require(offerPrice <= maxAllowedPrice) {
-                "on performance day, selling price must be <= 50% of regular price"
-            }
-        }
+    private fun getTicketDeadLine(): LocalDateTime {
+        return expirationDateTime.minusHours(1)
+    }
 
-        this.sellingPrice = offerPrice
+    private fun ticketTimeCheck() {
+        val now = LocalDateTime.now()
+        val deadLine = getTicketDeadLine()
+        require(now.isBefore(deadLine)) {
+            "공연 시작 1시간 전까지만 등록할 수 있습니다."
+        }
+    }
+
+    fun applySellerOfferPrice(offerSellerName: String, offerPrice: BigDecimal) {
+        require(sellerName == offerSellerName) { "티켓에 등록된 판매자가 아닙니다." }
+        require(offerPrice >= BigDecimal.ZERO) { "판매가격에 음수는 입력할 수 없습니다." }
+        require(offerPrice <= originalPrice) { "티켓의 가격은 정가를 초과할 수 없습니다." }
+        if (ticketStatus != TicketStatus.SOLD && LocalDateTime.now().isAfter(getTicketDeadLine())) {
+            ticketExpired()
+        }
+        require(ticketStatus == TicketStatus.ON_SALE) { "판매중인 제품만 가격을 수정할 수 있습니다." }
+        val isPerformanceDateTime = LocalDateTime.now().toLocalDate() == expirationDateTime.toLocalDate()
+        if (isPerformanceDateTime) {
+            val maxAllowedPrice = originalPrice.multiply(PERFORMANCE_DAY_SALE_POLICY)
+            require(offerPrice <= maxAllowedPrice) { "공연 당일에는 가격을 정가의 50% 이하로만 설정할 수 있습니다." }
+        }
+        sellingPrice = offerPrice
+    }
+
+
+    fun ticketOnSale() {
+        require(ticketStatus == TicketStatus.RESERVED) { "예약중인 티켓만 판매중으로 되돌릴 수 있습니다." }
+        ticketStatus = TicketStatus.ON_SALE
+    }
+
+    fun ticketReserve() {
+        require(ticketStatus == TicketStatus.ON_SALE) { "판매중인 티켓만 예약할 수 있습니다" }
+        ticketStatus = TicketStatus.RESERVED
+    }
+
+    fun ticketSold() {
+        require(ticketStatus == TicketStatus.RESERVED) { "예약중인 티켓만 판매완료할 수 있습니다." }
+        ticketStatus = TicketStatus.SOLD
+    }
+
+    fun ticketExpired() {
+        require(ticketStatus != TicketStatus.SOLD) { "판매완료된 티켓은 만료할 수 없습니다." }
+        val now = LocalDateTime.now()
+        val deadLine = getTicketDeadLine()
+        require(now.isAfter(deadLine)) { "만료되지 않은 티켓입니다." }
+        ticketStatus = TicketStatus.EXPIRED
     }
 }
+
+
+
